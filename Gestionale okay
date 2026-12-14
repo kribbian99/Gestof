@@ -1,0 +1,2457 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="MechFlow Officina">
+    <title>MechFlow Officina - Produzione & Montaggio Cloud</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS per importazione/esportazione Excel (.xlsx, .xls, .csv) -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151f32',
+                            900: '#0f172a',
+                            950: '#090d16'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Scrollbar moderna */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Dimensionamento anteprima etichetta mezzo A4 verticale (210mm x 148.5mm) */
+        .a4-half-sheet {
+            width: 210mm;
+            height: 148.5mm;
+            background: #ffffff;
+            color: #000000;
+            box-sizing: border-box;
+            position: relative;
+        }
+
+        /* Adattamento responsivo dell'anteprima su schermi piccoli */
+        @media screen and (max-width: 850px) {
+            .label-preview-wrapper {
+                overflow-x: auto;
+                padding-bottom: 12px;
+            }
+        }
+
+        /* STAMPA DEDICATA: Stampa esattamente nella metà superiore di un foglio A4 verticale */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 0;
+            }
+            html, body {
+                width: 210mm;
+                height: 297mm;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                overflow: hidden !important;
+            }
+            body * {
+                visibility: hidden !important;
+            }
+            #print-container, #print-container * {
+                visibility: visible !important;
+            }
+            #print-container {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 210mm !important;
+                height: 148.5mm !important;
+                margin: 0 !important;
+                padding: 8mm !important;
+                box-shadow: none !important;
+                border: none !important;
+                border-bottom: 1.5pt dashed #475569 !important; /* Linea di taglio a metà A4 */
+                background: #ffffff !important;
+                z-index: 99999 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased select-none sm:select-auto">
+
+    <!-- ==================== NOTIFICHE TOAST ==================== -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- ==================== SCHERMATA LOGIN / SELEZIONE OPERATORE ==================== -->
+    <div id="login-screen" class="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4 sm:p-6">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-800">
+            <!-- Header Card Login -->
+            <div class="bg-slate-950 p-6 sm:p-8 text-center border-b border-slate-800">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-600/30 mb-4">
+                    <i data-lucide="cog" class="w-9 h-9"></i>
+                </div>
+                <h1 class="text-2xl font-black text-white tracking-tight">MechFlow <span class="text-orange-500">Officina</span></h1>
+                <p class="text-slate-400 text-sm mt-1">Produzione Meccanica & Montaggio Cloud</p>
+                
+                <!-- Stato Connessione Cloud -->
+                <div id="cloud-status-login" class="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="cloud-dot-login"></span>
+                    <span id="cloud-text-login">Connessione al Cloud...</span>
+                </div>
+            </div>
+
+            <!-- Form Selezione Utente -->
+            <div class="p-6 sm:p-8 space-y-5">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Seleziona il tuo Profilo</label>
+                    <div id="login-users-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        <!-- Popolato dinamicamente -->
+                        <div class="text-center py-6 text-slate-400 text-sm">Caricamento operatori...</div>
+                    </div>
+                </div>
+
+                <!-- Campo PIN (richiesto solo se Admin) -->
+                <div id="pin-container" class="hidden space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                    <div class="flex items-center justify-between">
+                        <label for="login-pin" class="text-xs font-bold uppercase tracking-wider text-slate-700">PIN Amministratore</label>
+                        <span class="text-[11px] text-slate-400 font-mono">Default: 1234</span>
+                    </div>
+                    <input type="password" id="login-pin" inputmode="numeric" maxlength="12" placeholder="Inserisci PIN (es. 1234)" 
+                        class="w-full px-4 py-3 text-center font-mono text-lg tracking-widest bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none">
+                </div>
+
+                <button id="btn-enter-app" onclick="handleLogin()" disabled
+                    class="w-full py-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-2xl shadow-lg shadow-blue-600/20 transition-all flex items-center justify-center gap-2 text-base">
+                    <span>Accedi al Gestionale</span>
+                    <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                </button>
+
+                <div class="pt-2 text-center">
+                    <button onclick="openInstallModal()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span>Installa App su PC, Android o iPhone</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== APPLICAZIONE PRINCIPALE ==================== -->
+    <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+        <!-- Sidebar Desktop -->
+        <aside class="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-slate-900 text-slate-300 border-r border-slate-800 z-30">
+            <!-- Brand -->
+            <div class="flex items-center gap-3 h-16 px-6 bg-slate-950 border-b border-slate-800">
+                <div class="p-2 bg-blue-600 rounded-xl text-white">
+                    <i data-lucide="cog" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <span class="text-white font-black text-lg tracking-tight block leading-none">MechFlow</span>
+                    <span class="text-[11px] text-orange-400 font-bold uppercase tracking-wider">Officina Cloud</span>
+                </div>
+            </div>
+
+            <!-- Profilo Loggato -->
+            <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-800/80 border border-slate-700/60">
+                <div class="flex items-center gap-3">
+                    <div id="sidebar-avatar" class="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shrink-0">OP</div>
+                    <div class="min-w-0 flex-1">
+                        <p id="sidebar-user-name" class="text-sm font-bold text-white truncate">Operatore</p>
+                        <span id="sidebar-user-role" class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-700 text-slate-300 mt-0.5">Operatore</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Navigazione Desktop -->
+            <nav class="flex-1 px-4 py-5 space-y-1.5 overflow-y-auto">
+                <button onclick="switchTab('operazioni')" id="desk-nav-operazioni" class="nav-item w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-bold bg-blue-600 text-white shadow-md shadow-blue-600/20 transition">
+                    <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                    <span>Registra Produzione / Montaggio</span>
+                </button>
+
+                <button onclick="switchTab('storico')" id="desk-nav-storico" class="nav-item w-full flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <div class="flex items-center gap-3">
+                        <i data-lucide="history" class="w-5 h-5"></i>
+                        <span>Storico & Etichette</span>
+                    </div>
+                    <span id="badge-totale-reg" class="text-xs font-mono bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md">0</span>
+                </button>
+
+                <button onclick="switchTab('catalogo')" id="desk-nav-catalogo" class="nav-item w-full flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <div class="flex items-center gap-3">
+                        <i data-lucide="layers" class="w-5 h-5"></i>
+                        <span>Catalogo Pezzi (Excel)</span>
+                    </div>
+                    <span id="badge-totale-pezzi" class="text-xs font-mono bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md">0</span>
+                </button>
+
+                <!-- Sezione Solo Admin -->
+                <div id="admin-nav-section" class="hidden pt-4 mt-4 border-t border-slate-800 space-y-1.5">
+                    <p class="px-4 text-[11px] font-bold uppercase tracking-wider text-slate-500">Amministrazione</p>
+                    <button onclick="switchTab('utenti')" id="desk-nav-utenti" class="nav-item w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                        <i data-lucide="shield-check" class="w-5 h-5 text-orange-400"></i>
+                        <span>Gestione Operatori & Admin</span>
+                    </button>
+                </div>
+            </nav>
+
+            <!-- Footer Sidebar -->
+            <div class="p-4 border-t border-slate-800 space-y-2 bg-slate-950/50">
+                <button onclick="openInstallModal()" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">
+                    <i data-lucide="download" class="w-4 h-4 text-blue-400"></i>
+                    <span>Installa su PC / Telefono</span>
+                </button>
+                <button onclick="logout()" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-xs font-semibold text-rose-300 transition">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span>Cambia Operatore / Esci</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Contenitore Destro (Header Mobile + Main) -->
+        <div class="flex-1 lg:pl-72 flex flex-col min-h-screen pb-20 lg:pb-0">
+            
+            <!-- Top Header -->
+            <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between shadow-sm">
+                <div class="flex items-center gap-3">
+                    <div class="lg:hidden p-2 bg-slate-900 rounded-xl text-white">
+                        <i data-lucide="cog" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 id="header-page-title" class="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">Registra Attività</h2>
+                        <div class="flex items-center gap-2 text-xs text-slate-500">
+                            <span id="cloud-indicator-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <span id="cloud-indicator-text">Cloud Sincronizzato</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Info Utente Mobile / Azioni Rapide -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <div class="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
+                        <i data-lucide="user-check" class="w-4 h-4 text-blue-600"></i>
+                        <span id="header-user-name" class="text-xs sm:text-sm font-bold text-slate-800 max-w-[110px] sm:max-w-none truncate">Operatore</span>
+                        <span id="header-role-badge" class="hidden sm:inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">OP</span>
+                    </div>
+                    <button onclick="logout()" title="Cambia Operatore" class="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 transition">
+                        <i data-lucide="log-out" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Area Contenuti -->
+            <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+
+                <!-- KPI Rapidi del Giorno -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+                        <div class="flex items-center justify-between text-slate-500 mb-1">
+                            <span class="text-xs font-bold uppercase tracking-wider">Prodotti Oggi</span>
+                            <i data-lucide="factory" class="w-4 h-4 text-blue-600"></i>
+                        </div>
+                        <p id="kpi-prodotti-oggi" class="text-2xl sm:text-3xl font-black text-slate-900 font-mono">0</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Pezzi buoni registrati</p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+                        <div class="flex items-center justify-between text-slate-500 mb-1">
+                            <span class="text-xs font-bold uppercase tracking-wider">Montati Oggi</span>
+                            <i data-lucide="wrench" class="w-4 h-4 text-orange-600"></i>
+                        </div>
+                        <p id="kpi-montati-oggi" class="text-2xl sm:text-3xl font-black text-slate-900 font-mono">0</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Gruppi/pezzi assemblati</p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+                        <div class="flex items-center justify-between text-slate-500 mb-1">
+                            <span class="text-xs font-bold uppercase tracking-wider">Scarti Oggi</span>
+                            <i data-lucide="alert-octagon" class="w-4 h-4 text-rose-600"></i>
+                        </div>
+                        <p id="kpi-scarti-oggi" class="text-2xl sm:text-3xl font-black text-rose-600 font-mono">0</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Segnalati a bordo macchina</p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+                        <div class="flex items-center justify-between text-slate-500 mb-1">
+                            <span class="text-xs font-bold uppercase tracking-wider">Codici Attivi</span>
+                            <i data-lucide="barcode" class="w-4 h-4 text-emerald-600"></i>
+                        </div>
+                        <p id="kpi-codici-catalogo" class="text-2xl sm:text-3xl font-black text-slate-900 font-mono">0</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">In anagrafica cloud</p>
+                    </div>
+                </div>
+
+                <!-- ==================== TAB 1: REGISTRAZIONE PRODUZIONE E MONTAGGIO ==================== -->
+                <section id="tab-operazioni" class="space-y-6">
+                    
+                    <!-- Selettore Tipo Operazione (Tab Touch-Friendly) -->
+                    <div class="grid grid-cols-2 gap-3 p-1.5 bg-slate-200/80 rounded-2xl max-w-xl">
+                        <button type="button" onclick="setOperationMode('produzione')" id="mode-btn-produzione" 
+                            class="py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 bg-blue-600 text-white shadow-md transition-all">
+                            <i data-lucide="factory" class="w-5 h-5"></i>
+                            <span>PRODUZIONE PEZZI</span>
+                        </button>
+                        <button type="button" onclick="setOperationMode('montaggio')" id="mode-btn-montaggio" 
+                            class="py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 text-slate-700 hover:bg-white/60 transition-all">
+                            <i data-lucide="wrench" class="w-5 h-5"></i>
+                            <span>MONTAGGIO PEZZI</span>
+                        </button>
+                    </div>
+
+                    <!-- Card Form Operazione -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div id="form-banner-header" class="bg-blue-600 px-6 py-4 text-white flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <i id="form-banner-icon" data-lucide="factory" class="w-6 h-6"></i>
+                                <div>
+                                    <h3 id="form-banner-title" class="font-extrabold text-lg">Nuova Registrazione di Produzione</h3>
+                                    <p id="form-banner-sub" class="text-xs text-blue-100">Compila i dati e stampa l'etichetta mezzo A4</p>
+                                </div>
+                            </div>
+                            <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold bg-white/15 px-3 py-1.5 rounded-xl">
+                                <i data-lucide="user" class="w-3.5 h-3.5"></i>
+                                <span id="form-operator-tag">Operatore</span>
+                            </span>
+                        </div>
+
+                        <form id="operation-form" onsubmit="submitOperation(event)" class="p-5 sm:p-7 space-y-6">
+                            
+                            <!-- Selezione Pezzo con Ricerca Intelligente -->
+                            <div class="space-y-2 relative">
+                                <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                                    1. Seleziona Codice o Descrizione Pezzo *
+                                </label>
+                                <div class="relative">
+                                    <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+                                    <input type="text" id="part-search-input" autocomplete="off" required
+                                        placeholder="Digita codice (es. FLG-042) o descrizione pezzo..."
+                                        oninput="filterPartDropdown()" onfocus="filterPartDropdown()"
+                                        class="w-full pl-12 pr-10 py-4 bg-slate-50 border-2 border-slate-200 rounded-2xl text-base font-semibold text-slate-900 focus:bg-white focus:border-blue-600 outline-none transition">
+                                    <button type="button" onclick="clearSelectedPart()" id="clear-part-btn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700">
+                                        <i data-lucide="x-circle" class="w-5 h-5"></i>
+                                    </button>
+                                </div>
+                                <input type="hidden" id="selected-part-code" required>
+                                <input type="hidden" id="selected-part-desc" required>
+
+                                <!-- Dropdown Risultati Catalogo -->
+                                <div id="part-dropdown" class="hidden absolute z-30 left-0 right-0 mt-1 bg-white border-2 border-slate-300 rounded-2xl shadow-2xl max-h-64 overflow-y-auto divide-y divide-slate-100">
+                                    <!-- Popolato da JS -->
+                                </div>
+
+                                <!-- Box Conferma Pezzo Selezionato -->
+                                <div id="selected-part-preview" class="hidden p-3.5 bg-blue-50/80 border border-blue-200 rounded-2xl flex items-center justify-between">
+                                    <div>
+                                        <span id="preview-code" class="font-mono font-extrabold text-blue-700 text-base"></span>
+                                        <p id="preview-desc" class="text-sm font-medium text-slate-700"></p>
+                                    </div>
+                                    <span class="text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Selezionato
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Quantità e Scarti -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                <div>
+                                    <label id="qty-label" for="op-qty" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
+                                        2. Quantità Pezzi Prodotti (Buoni) *
+                                    </label>
+                                    <input type="number" id="op-qty" min="1" step="1" required placeholder="Es. 50"
+                                        class="w-full px-4 py-4 bg-slate-50 border-2 border-slate-200 rounded-2xl text-xl font-mono font-extrabold text-slate-900 focus:bg-white focus:border-blue-600 outline-none">
+                                </div>
+
+                                <div id="scrap-input-wrapper">
+                                    <label for="op-scrap" class="block text-xs font-extrabold uppercase tracking-wider text-rose-700 mb-2">
+                                        3. Pezzi Scartati (Opzionale)
+                                    </label>
+                                    <input type="number" id="op-scrap" min="0" step="1" value="0" placeholder="0"
+                                        class="w-full px-4 py-4 bg-rose-50/40 border-2 border-rose-200 rounded-2xl text-xl font-mono font-extrabold text-rose-700 focus:bg-white focus:border-rose-500 outline-none">
+                                </div>
+                            </div>
+
+                            <!-- Frequenza Controllo Qualità (per etichetta) -->
+                            <div id="qc-frequency-wrapper" class="space-y-2.5">
+                                <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                                    4. Frequenza Controllo Qualità (per Etichetta) *
+                                </label>
+                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="qc_freq" value="1/1" class="peer sr-only">
+                                        <div class="p-3.5 text-center rounded-2xl border-2 border-slate-200 bg-slate-50 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 font-mono font-extrabold text-lg transition">
+                                            1 / 1
+                                            <span class="block font-sans text-[11px] font-medium text-slate-500">Tutti i pezzi</span>
+                                        </div>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="qc_freq" value="1/5" class="peer sr-only">
+                                        <div class="p-3.5 text-center rounded-2xl border-2 border-slate-200 bg-slate-50 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 font-mono font-extrabold text-lg transition">
+                                            1 / 5
+                                            <span class="block font-sans text-[11px] font-medium text-slate-500">Ogni 5 pezzi</span>
+                                        </div>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="qc_freq" value="1/10" checked class="peer sr-only">
+                                        <div class="p-3.5 text-center rounded-2xl border-2 border-slate-200 bg-slate-50 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 font-mono font-extrabold text-lg transition">
+                                            1 / 10
+                                            <span class="block font-sans text-[11px] font-medium text-slate-500">Ogni 10 pezzi</span>
+                                        </div>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="qc_freq" value="1/100" class="peer sr-only">
+                                        <div class="p-3.5 text-center rounded-2xl border-2 border-slate-200 bg-slate-50 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 font-mono font-extrabold text-lg transition">
+                                            1 / 100
+                                            <span class="block font-sans text-[11px] font-medium text-slate-500">Ogni 100 pezzi</span>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Note / Commessa -->
+                            <div>
+                                <label for="op-notes" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
+                                    Note / Riferimento Commessa / Macchina (Opzionale)
+                                </label>
+                                <input type="text" id="op-notes" placeholder="Es. Tornio CNC 2, Commessa #405, Cliente Rossi..."
+                                    class="w-full px-4 py-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 outline-none">
+                            </div>
+
+                            <!-- Pulsanti Salvataggio -->
+                            <div class="pt-2 flex flex-col sm:flex-row gap-3">
+                                <button type="submit" id="submit-op-btn"
+                                    class="flex-1 py-4 px-6 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-2xl shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2.5 text-base transition active:scale-[0.99]">
+                                    <i data-lucide="save" class="w-5 h-5"></i>
+                                    <span id="submit-op-text">Registra Produzione & Apri Etichetta</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Ultime 5 Registrazioni Rapide -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="clock" class="w-4 h-4 text-blue-600"></i>
+                                <span>Ultime Registrazioni in Tempo Reale</span>
+                            </h3>
+                            <button onclick="switchTab('storico')" class="text-xs font-bold text-blue-600 hover:underline">Vedi tutto lo storico →</button>
+                        </div>
+                        <div id="recent-operations-list" class="divide-y divide-slate-100">
+                            <!-- Popolato da JS -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== TAB 2: STORICO PRODUZIONI E MONTAGGI ==================== -->
+                <section id="tab-storico" class="hidden space-y-5">
+                    
+                    <!-- Barra Filtri ed Esportazione -->
+                    <div class="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+                        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <h3 class="text-lg font-extrabold text-slate-900">Registro Storico Produzioni & Montaggi</h3>
+                                <p class="text-xs text-slate-500">Ogni operazione indica l'operatore che l'ha registrata</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button onclick="exportHistoryToExcel()" class="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition">
+                                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                                    <span>Esporta Excel (.xlsx)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                            <div class="relative">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="filter-history-search" oninput="renderHistoryTable()" placeholder="Cerca codice, descrizione o operatore..."
+                                    class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-blue-600">
+                            </div>
+                            <select id="filter-history-type" onchange="renderHistoryTable()" class="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                                <option value="all">Tutte le attività (Produzione + Montaggio)</option>
+                                <option value="produzione">Solo Produzioni</option>
+                                <option value="montaggio">Solo Montaggi</option>
+                            </select>
+                            <input type="date" id="filter-history-date" onchange="renderHistoryTable()" class="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                        </div>
+                    </div>
+
+                    <!-- Tabella Storico -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-900 text-slate-200 text-[11px] font-bold uppercase tracking-wider">
+                                        <th class="py-3.5 px-4">Tipo</th>
+                                        <th class="py-3.5 px-4">Data & Ora</th>
+                                        <th class="py-3.5 px-4">Codice & Descrizione Pezzo</th>
+                                        <th class="py-3.5 px-4 text-right">Q.tà</th>
+                                        <th class="py-3.5 px-4 text-center">Scarti / Ctrl</th>
+                                        <th class="py-3.5 px-4 bg-slate-800 text-orange-300">Registrato da (Operatore)</th>
+                                        <th class="py-3.5 px-4 text-right">Azioni</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="history-table-body" class="divide-y divide-slate-100 text-sm">
+                                    <!-- Popolato da JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== TAB 3: CATALOGO ARTICOLI / IMPORT EXCEL ==================== -->
+                <section id="tab-catalogo" class="hidden space-y-6">
+                    
+                    <!-- Banner Importazione Excel (Visibile solo agli ADMIN) -->
+                    <div id="admin-excel-panel" class="hidden bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl p-6 text-white shadow-lg border border-slate-700 space-y-5">
+                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                            <div class="space-y-2 max-w-2xl">
+                                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">
+                                    <i data-lucide="shield" class="w-3.5 h-3.5"></i> Area Riservata Amministratori • Motore Grandi Volumi (5.000+ codici)
+                                </div>
+                                <h3 class="text-xl font-extrabold">Importa Listino Pezzi da File Excel (.xlsx / .xls / .csv)</h3>
+                                <p class="text-sm text-slate-300 leading-relaxed">
+                                    Legge automaticamente <strong class="text-white">tutti i fogli</strong> del file Excel (sia con intestazioni <code class="bg-slate-800 px-1.5 py-0.5 rounded text-orange-300">Codice</code> / <code class="bg-slate-800 px-1.5 py-0.5 rounded text-orange-300">Descrizione</code>, sia direttamente Colonna A e Colonna B) e salva in modo permanente nel Cloud per tutti i dispositivi.
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap sm:flex-nowrap gap-3 shrink-0">
+                                <label class="cursor-pointer inline-flex items-center justify-center gap-2.5 px-5 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold rounded-2xl shadow-lg transition">
+                                    <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                                    <span>Carica File Excel</span>
+                                    <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" onchange="handleExcelUpload(event)" class="hidden">
+                                </label>
+                                <button onclick="openAddPartModal()" class="inline-flex items-center justify-center gap-2 px-5 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition">
+                                    <i data-lucide="plus" class="w-5 h-5"></i>
+                                    <span>Nuovo Pezzo</span>
+                                </button>
+                                <button onclick="confirmClearCatalog()" title="Svuota intero catalogo" class="inline-flex items-center justify-center gap-2 px-4 py-3.5 bg-rose-950/80 hover:bg-rose-700 text-rose-200 hover:text-white border border-rose-800 font-bold rounded-2xl transition">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    <span class="hidden sm:inline">Svuota</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Barra Avanzamento Importazione Batch -->
+                        <div id="excel-progress-container" class="hidden bg-slate-950/80 border border-slate-700 rounded-2xl p-4 space-y-2">
+                            <div class="flex items-center justify-between text-xs font-bold">
+                                <span id="excel-progress-label" class="text-emerald-400 flex items-center gap-2">
+                                    <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+                                    <span>Elaborazione file Excel in corso...</span>
+                                </span>
+                                <span id="excel-progress-count" class="font-mono text-slate-300">0 / 0</span>
+                            </div>
+                            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                                <div id="excel-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-blue-500 transition-all duration-200" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Avviso sola lettura per Operatori -->
+                    <div id="operator-catalog-notice" class="hidden bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-center gap-3 text-blue-800 text-sm">
+                        <i data-lucide="info" class="w-5 h-5 text-blue-600 shrink-0"></i>
+                        <span>Stai consultando il catalogo in modalità <strong>Operatore</strong>. Solo gli Amministratori possono importare file Excel o modificare i codici pezzo.</span>
+                    </div>
+
+                    <!-- Ricerca e Lista Pezzi -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="relative flex-1 max-w-md">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="catalog-search-input" oninput="resetCatalogPaginationAndRender()" placeholder="Cerca istantaneamente tra 5.000+ codici o descrizioni..."
+                                    class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-blue-600">
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <span id="catalog-showing-info" class="text-xs font-semibold text-slate-500">0 articoli</span>
+                                <button onclick="exportCatalogToExcel()" class="text-xs font-bold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5 bg-emerald-50 px-2.5 py-1.5 rounded-lg">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                    <span>Esporta Catalogo</span>
+                                </button>
+                                <button onclick="downloadSampleExcel()" class="text-xs font-bold text-slate-600 hover:text-blue-600 inline-flex items-center gap-1.5">
+                                    <i data-lucide="file-down" class="w-4 h-4"></i>
+                                    <span>Modello Excel</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-600 text-xs font-extrabold uppercase tracking-wider border-b border-slate-200">
+                                        <th class="py-3.5 px-5 w-48">Codice Pezzo</th>
+                                        <th class="py-3.5 px-5">Descrizione Articolo</th>
+                                        <th class="py-3.5 px-5 text-right w-32 admin-only-col">Azioni</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="catalog-table-body" class="divide-y divide-slate-100 text-sm">
+                                    <!-- Popolato da JS -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Paginazione Veloce Catalogo -->
+                        <div id="catalog-pagination-bar" class="hidden p-4 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <span id="catalog-page-text" class="text-xs font-bold text-slate-600">Pagina 1</span>
+                            <div class="flex items-center gap-2">
+                                <button onclick="changeCatalogPage(-1)" id="btn-cat-prev" class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 rounded-xl text-xs font-bold text-slate-700 transition">
+                                    ← Precedenti
+                                </button>
+                                <button onclick="changeCatalogPage(1)" id="btn-cat-next" class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 rounded-xl text-xs font-bold text-slate-700 transition">
+                                    Successivi →
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== TAB 4: GESTIONE OPERATORI & ADMIN (SOLO ADMIN) ==================== -->
+                <section id="tab-utenti" class="hidden space-y-6">
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+                            <div>
+                                <h3 class="text-lg font-extrabold text-slate-900">Gestione Utenti Officina (Admin & Operatori)</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Puoi configurare fino a <strong>2 Amministratori</strong> (modificando nome e PIN) e illimitati <strong>Operatori</strong> di reparto.</p>
+                            </div>
+                            <button onclick="openAddUserModal()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl transition">
+                                <i data-lucide="user-plus" class="w-4 h-4"></i>
+                                <span>Aggiungi Persona</span>
+                            </button>
+                        </div>
+
+                        <div id="users-management-list" class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-6">
+                            <!-- Popolato da JS -->
+                        </div>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+
+        <!-- Barra Navigazione Inferiore Mobile (Android / iOS) -->
+        <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-slate-900 border-t border-slate-800 z-30 flex justify-around items-center h-16 px-1">
+            <button onclick="switchTab('operazioni')" id="mob-nav-operazioni" class="mob-nav-item flex flex-col items-center justify-center flex-1 py-1 text-blue-400">
+                <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                <span class="text-[10px] font-bold mt-1">Registra</span>
+            </button>
+            <button onclick="switchTab('storico')" id="mob-nav-storico" class="mob-nav-item flex flex-col items-center justify-center flex-1 py-1 text-slate-400">
+                <i data-lucide="history" class="w-5 h-5"></i>
+                <span class="text-[10px] font-bold mt-1">Storico</span>
+            </button>
+            <button onclick="switchTab('catalogo')" id="mob-nav-catalogo" class="mob-nav-item flex flex-col items-center justify-center flex-1 py-1 text-slate-400">
+                <i data-lucide="layers" class="w-5 h-5"></i>
+                <span class="text-[10px] font-bold mt-1">Pezzi</span>
+            </button>
+            <button onclick="switchTab('utenti')" id="mob-nav-utenti" class="hidden mob-nav-item flex flex-col items-center justify-center flex-1 py-1 text-slate-400">
+                <i data-lucide="shield-check" class="w-5 h-5"></i>
+                <span class="text-[10px] font-bold mt-1">Admin</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- ==================== MODALE ANTEPRIMA & STAMPA ETICHETTA MEZZO A4 ==================== -->
+    <div id="label-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div class="bg-slate-100 rounded-3xl max-w-4xl w-full shadow-2xl overflow-hidden my-auto border border-slate-300">
+            
+            <!-- Toolbar Modale (Non stampata) -->
+            <div class="no-print bg-slate-900 text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="printer" class="w-5 h-5 text-orange-400"></i>
+                    <div>
+                        <h3 class="font-bold text-base">Anteprima Etichetta (Mezzo A4 Verticale)</h3>
+                        <p class="text-xs text-slate-400">Dimensione reale: 210mm × 148.5mm (metà foglio A4 con linea di taglio)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="triggerPrintLabel()" class="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-extrabold rounded-xl shadow-lg flex items-center gap-2 text-sm transition">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>STAMPA ETICHETTA</span>
+                    </button>
+                    <button onclick="closeModal('label-modal')" class="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Area Anteprima Etichetta -->
+            <div class="p-4 sm:p-6 bg-slate-300/70 flex justify-center label-preview-wrapper">
+                <!-- CONTENITORE CHE VERRA' STAMPATO SU MEZZO A4 -->
+                <div id="print-container" class="a4-half-sheet border-2 border-slate-900 p-5 flex flex-col justify-between shadow-xl">
+                    
+                    <!-- 1. Intestazione Etichetta -->
+                    <div class="flex items-center justify-between border-b-2 border-black pb-2">
+                        <div>
+                            <span id="lbl-main-title" class="text-xs font-black uppercase tracking-widest block">CARTELLINO DI PRODUZIONE & CONTROLLO QUALITÀ</span>
+                            <span id="lbl-sub-title" class="text-[11px] font-semibold text-slate-700">OFFICINA MECCANICA • IDENTIFICAZIONE LOTTO</span>
+                        </div>
+                        <div class="text-right">
+                            <div id="lbl-datetime-label" class="text-xs font-bold uppercase">Data e Ora Produzione</div>
+                            <div id="lbl-datetime" class="font-mono font-extrabold text-base">--/--/---- --:--</div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Codice Pezzo e Descrizione (Grande impatto visivo) -->
+                    <div class="my-2 border-2 border-black rounded-lg p-3 bg-slate-50">
+                        <div class="flex items-baseline justify-between gap-4">
+                            <div>
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 block">CODICE ARTICOLO / PEZZO</span>
+                                <span id="lbl-code" class="font-mono font-black text-3xl tracking-tight text-black">COD-000</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 block">ID REGISTRAZIONE</span>
+                                <span id="lbl-id" class="font-mono font-bold text-xs text-slate-700">#000000</span>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-300">
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 block">DESCRIZIONE PEZZO</span>
+                            <p id="lbl-desc" class="font-bold text-base leading-snug text-black">Descrizione completa del componente meccanico</p>
+                        </div>
+                    </div>
+
+                    <!-- 3. Riga Operatore, Quantità Buoni e Casella Segnalazione Scarti -->
+                    <div class="grid grid-cols-12 gap-3 my-1">
+                        <!-- Operatore -->
+                        <div class="col-span-5 border-2 border-black rounded-lg p-2.5 flex flex-col justify-between">
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">OPERATORE ESECUTORE</span>
+                            <span id="lbl-operator" class="font-extrabold text-base uppercase truncate mt-1">NOME OPERATORE</span>
+                            <span id="lbl-notes" class="text-[10px] text-slate-600 truncate mt-0.5">Note: -</span>
+                        </div>
+
+                        <!-- Quantità Prodotta / Montata -->
+                        <div class="col-span-3 border-2 border-black rounded-lg p-2.5 text-center flex flex-col justify-between">
+                            <span id="lbl-qty-header" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">Q.TÀ BUONI</span>
+                            <span id="lbl-qty" class="font-mono font-black text-2xl my-auto">0</span>
+                            <span id="lbl-qty-sub" class="text-[9px] font-bold uppercase text-slate-500">PZ CONFORMI</span>
+                        </div>
+
+                        <!-- Casella Segnalazione Scarti -->
+                        <div class="col-span-4 border-2 border-black rounded-lg p-2.5 bg-slate-100 flex flex-col justify-between">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-black">⚠ SEGNALAZIONE SCARTI</span>
+                                <span class="w-4 h-4 border-2 border-black inline-block bg-white"></span>
+                            </div>
+                            <div class="flex items-baseline justify-between mt-1 border-b border-dashed border-black pb-0.5">
+                                <span class="text-[11px] font-bold">Q.tà Scarti:</span>
+                                <span id="lbl-scrap" class="font-mono font-black text-lg">0</span>
+                            </div>
+                            <div class="text-[10px] font-semibold text-slate-700 mt-1">
+                                Causale: ___________________
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4. Tabella Controllo Qualità (1/1, 1/5, 1/10, 1/100) -->
+                    <div class="mt-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[10px] font-black uppercase tracking-wider">PIANO E FREQUENZA CONTROLLO QUALITÀ (BARRARE / VERIFICARE)</span>
+                            <span class="text-[10px] font-bold">Frequenza impostata: <strong id="lbl-freq-badge" class="font-mono underline">1/10</strong></span>
+                        </div>
+                        <table class="w-full border-collapse border-2 border-black text-center text-xs">
+                            <thead>
+                                <tr class="bg-slate-200 font-black">
+                                    <th class="border border-black py-1 px-2 text-left w-1/3">FREQUENZA CONTROLLO</th>
+                                    <th class="border border-black py-1 px-2">1 / 1<br><span class="text-[9px] font-normal">(100% Pezzi)</span></th>
+                                    <th class="border border-black py-1 px-2">1 / 5<br><span class="text-[9px] font-normal">(Ogni 5 pz)</span></th>
+                                    <th class="border border-black py-1 px-2">1 / 10<br><span class="text-[9px] font-normal">(Ogni 10 pz)</span></th>
+                                    <th class="border border-black py-1 px-2">1 / 100<br><span class="text-[9px] font-normal">(Ogni 100 pz)</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="border border-black py-1.5 px-2 text-left font-bold">FREQUENZA ATTIVA</td>
+                                    <td id="qc-cell-1-1" class="border border-black py-1.5 font-mono font-black text-base"></td>
+                                    <td id="qc-cell-1-5" class="border border-black py-1.5 font-mono font-black text-base"></td>
+                                    <td id="qc-cell-1-10" class="border border-black py-1.5 font-mono font-black text-base"></td>
+                                    <td id="qc-cell-1-100" class="border border-black py-1.5 font-mono font-black text-base"></td>
+                                </tr>
+                                <tr>
+                                    <td class="border border-black py-1.5 px-2 text-left font-bold">ESITO CONTROLLO OK</td>
+                                    <td class="border border-black py-1.5 text-slate-400">[ &nbsp;&nbsp; ]</td>
+                                    <td class="border border-black py-1.5 text-slate-400">[ &nbsp;&nbsp; ]</td>
+                                    <td class="border border-black py-1.5 text-slate-400">[ &nbsp;&nbsp; ]</td>
+                                    <td class="border border-black py-1.5 text-slate-400">[ &nbsp;&nbsp; ]</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Footer taglio -->
+                    <div class="flex justify-between items-center text-[9px] text-slate-500 pt-1">
+                        <span>Documento generato da MechFlow Officina Cloud</span>
+                        <span>✂ TAGLIARE LUNGO LA LINEA TRATTEGGIATA (MEZZO A4)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE AGGIUNGI / MODIFICA PEZZO (ADMIN) ==================== -->
+    <div id="part-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 id="part-modal-title" class="text-lg font-extrabold text-slate-900">Aggiungi Nuovo Pezzo</h3>
+                <button onclick="closeModal('part-modal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveSinglePart(event)" class="space-y-4">
+                <input type="hidden" id="edit-part-doc-id">
+                <div>
+                    <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Codice Pezzo *</label>
+                    <input type="text" id="modal-part-code" required placeholder="Es. FLG-105"
+                        class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold uppercase focus:border-blue-600 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Descrizione Pezzo *</label>
+                    <input type="text" id="modal-part-desc" required placeholder="Es. Flangia tornita acciaio C45"
+                        class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:border-blue-600 outline-none">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('part-modal')" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm">Annulla</button>
+                    <button type="submit" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm">Salva nel Cloud</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE AGGIUNGI / MODIFICA UTENTE (ADMIN) ==================== -->
+    <div id="user-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 id="user-modal-title" class="text-lg font-extrabold text-slate-900">Aggiungi Utente Officina</h3>
+                <button onclick="closeModal('user-modal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveUserForm(event)" class="space-y-4">
+                <input type="hidden" id="edit-user-doc-id">
+                <div>
+                    <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Nome e Cognome *</label>
+                    <input type="text" id="modal-user-name" required placeholder="Es. Marco Bianchi"
+                        class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold focus:border-blue-600 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Ruolo *</label>
+                    <select id="modal-user-role" onchange="toggleNewUserPin()" class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold focus:border-blue-600 outline-none">
+                        <option value="operator">Operatore (Solo Registrazione & Stampa)</option>
+                        <option value="admin">Amministratore (Max 2 - Accesso Completo)</option>
+                    </select>
+                </div>
+                <div id="modal-user-pin-group" class="hidden">
+                    <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Password / PIN Admin (4-12 caratteri) *</label>
+                    <input type="text" id="modal-user-pin" maxlength="12" placeholder="Es. 1234"
+                        class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold focus:border-blue-600 outline-none">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('user-modal')" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm">Annulla</button>
+                    <button type="submit" id="user-modal-submit-btn" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm">Salva Profilo</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE CONFERMA ELIMINAZIONE ==================== -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <h3 id="confirm-modal-title" class="text-lg font-extrabold text-slate-900">Conferma Eliminazione</h3>
+            <p id="confirm-modal-text" class="text-sm text-slate-600">Sei sicuro di voler eliminare questo elemento?</p>
+            <div class="flex gap-2 pt-2">
+                <button onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm">Annulla</button>
+                <button id="confirm-modal-btn" class="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-sm">Elimina</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE INSTALLAZIONE APP PC / ANDROID / IOS ==================== -->
+    <div id="install-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-blue-100 text-blue-600 rounded-xl">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Installa App Vera su PC, Android e iOS</h3>
+                </div>
+                <button onclick="closeModal('install-modal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Pulsante Installazione Nativa se supportato dal dispositivo -->
+            <div id="native-install-box" class="p-4 rounded-2xl bg-blue-600 text-white flex items-center justify-between gap-3 shadow-lg">
+                <div>
+                    <p id="install-box-title" class="font-extrabold text-sm">Installa MechFlow sul Dispositivo</p>
+                    <p id="install-box-desc" class="text-xs text-blue-100">Avvia l'installazione rapida come App autonoma senza barra browser.</p>
+                </div>
+                <button onclick="triggerNativeInstall()" class="px-4 py-2.5 bg-white text-blue-700 font-extrabold rounded-xl text-xs shrink-0 hover:bg-blue-50 active:scale-95 transition">
+                    INSTALLA ORA
+                </button>
+            </div>
+            
+            <div id="install-manual-guide" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                <p class="font-extrabold flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-4 h-4 text-amber-600"></i> Come installarla come App vera (senza barra browser)
+                </p>
+                <p class="leading-relaxed">
+                    Apri l'indirizzo pubblicato su GitHub Pages nel browser del dispositivo e segui il passaggio corrispondente:
+                </p>
+            </div>
+
+            <div class="space-y-3 text-sm">
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <h4 class="font-extrabold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="monitor" class="w-4 h-4 text-blue-600"></i> PC Windows / Mac (Chrome o Edge)
+                    </h4>
+                    <p class="text-xs text-slate-600 mt-1">Clicca sull'icona <strong>Installa App (⊕)</strong> a destra nella barra degli indirizzi: creerà un programma vero nel Menu Start / Dock di Mac.</p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <h4 class="font-extrabold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="smartphone" class="w-4 h-4 text-emerald-600"></i> Smartphone Android (Chrome)
+                    </h4>
+                    <p class="text-xs text-slate-600 mt-1">Tocca i <strong>3 puntini (⋮)</strong> in alto a destra e scegli <strong>"Installa app"</strong> (genera un vero pacchetto app nel menu Android).</p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <h4 class="font-extrabold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="tablet" class="w-4 h-4 text-slate-800"></i> iPhone & iPad iOS (Safari)
+                    </h4>
+                    <p class="text-xs text-slate-600 mt-1">Apri con <strong>Safari</strong>, tocca <strong>Condividi</strong> e seleziona <strong>"Aggiungi alla schermata Home"</strong>: l'app si aprirà a schermo intero senza barra browser.</p>
+                </div>
+            </div>
+
+            <button onclick="closeModal('install-modal')" class="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-sm">Ho capito</button>
+        </div>
+    </div>
+
+    <!-- ==================== SCRIPT APPLICAZIONE & FIREBASE CLOUD ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configurazione PWA Dinamica (Manifest) per installabilità su PC, Android e iOS
+        const manifestObj = {
+            name: "MechFlow Officina Cloud",
+            short_name: "MechFlow",
+            start_url: ".",
+            display: "standalone",
+            background_color: "#0f172a",
+            theme_color: "#0f172a",
+            icons: [{
+                src: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232563eb'/><circle cx='50' cy='50' r='24' fill='none' stroke='white' stroke-width='10'/></svg>",
+                sizes: "192x192",
+                type: "image/svg+xml"
+            }]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/json' });
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = URL.createObjectURL(manifestBlob);
+        document.head.appendChild(manifestLink);
+
+        // Service Worker minimo registrato via Blob per abilitare i criteri PWA installabili
+        if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+            const swCode = `
+                self.addEventListener('install', (e) => self.skipWaiting());
+                self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                self.addEventListener('fetch', (e) => {});
+            `;
+            const swBlob = new Blob([swCode], { type: 'application/javascript' });
+            navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+        }
+
+        // Intercetta prompt nativo di installazione App (PC Chrome/Edge e Android)
+        window.deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            window.deferredInstallPrompt = e;
+            const title = document.getElementById('install-box-title');
+            const desc = document.getElementById('install-box-desc');
+            if (title) title.textContent = "Installazione Diretta Pronta!";
+            if (desc) desc.textContent = "Clicca INSTALLA ORA per aggiungere l'App al sistema.";
+        });
+
+        // Variabili Globali di Stato
+        window.appState = {
+            db: null,
+            auth: null,
+            firebaseUser: null,
+            isOfflineLocalMode: false,
+            appId: typeof __app_id !== 'undefined' ? __app_id : 'officina-mechflow-default',
+            currentUser: null,
+            selectedLoginUser: null,
+            operationMode: 'produzione',
+            users: [],
+            parts: [],
+            records: [],
+            catalogPage: 1,
+            catalogPageSize: 100
+        };
+
+        // Dati iniziali di default al primo avvio
+        const DEFAULT_USERS = [
+            { docId: 'admin-1', id: 'admin-1', name: 'Titolare (Admin 1)', role: 'admin', pin: '1234' },
+            { docId: 'admin-2', id: 'admin-2', name: 'Responsabile (Admin 2)', role: 'admin', pin: '1234' },
+            { docId: 'op-1', id: 'op-1', name: 'Luca Rossi (Operatore)', role: 'operator', pin: '' },
+            { docId: 'op-2', id: 'op-2', name: 'Marco Verdi (Operatore)', role: 'operator', pin: '' }
+        ];
+
+        const DEFAULT_PARTS = [
+            { docId: 'FLG-042', code: 'FLG-042', description: 'Flangia in acciaio inox AISI 304 tornita Ø120' },
+            { docId: 'ALB-118', code: 'ALB-118', description: 'Albero trasmissione rettificato Ø40 L=320mm' },
+            { docId: 'BOC-009', code: 'BOC-009', description: 'Boccola in bronzo autolubrificante 25x32x40' },
+            { docId: 'GRP-501', code: 'GRP-501', description: 'Gruppo riduttore assemblato completo di guarnizioni' },
+            { docId: 'PIA-077', code: 'PIA-077', description: 'Piastra base fresata C45 con 4 fori lamati M10' }
+        ];
+
+        // Salvataggio/Caricamento di fallback in LocalStorage se aperto fuori dall'ambiente con __firebase_config
+        window.localStore = {
+            load() {
+                const u = JSON.parse(localStorage.getItem('mf_users') || 'null');
+                const p = JSON.parse(localStorage.getItem('mf_parts') || 'null');
+                const r = JSON.parse(localStorage.getItem('mf_records') || 'null');
+
+                window.appState.users = u || DEFAULT_USERS;
+                window.appState.parts = p || DEFAULT_PARTS;
+                window.appState.records = r || [];
+
+                if (!u) localStorage.setItem('mf_users', JSON.stringify(window.appState.users));
+                if (!p) localStorage.setItem('mf_parts', JSON.stringify(window.appState.parts));
+
+                const countFormatted = window.appState.parts.length.toLocaleString('it-IT');
+                document.getElementById('badge-totale-pezzi').textContent = countFormatted;
+                document.getElementById('kpi-codici-catalogo').textContent = countFormatted;
+                document.getElementById('badge-totale-reg').textContent = window.appState.records.length;
+
+                renderLoginUsers();
+                renderUsersManagement();
+                renderCatalogTable();
+                updateDashboardKPIs();
+                renderRecentOperations();
+                renderHistoryTable();
+            },
+            saveUsers() {
+                localStorage.setItem('mf_users', JSON.stringify(window.appState.users));
+                renderLoginUsers();
+                renderUsersManagement();
+            },
+            saveParts() {
+                localStorage.setItem('mf_parts', JSON.stringify(window.appState.parts));
+                const countFormatted = window.appState.parts.length.toLocaleString('it-IT');
+                document.getElementById('badge-totale-pezzi').textContent = countFormatted;
+                document.getElementById('kpi-codici-catalogo').textContent = countFormatted;
+                renderCatalogTable();
+            },
+            saveRecords() {
+                localStorage.setItem('mf_records', JSON.stringify(window.appState.records));
+                document.getElementById('badge-totale-reg').textContent = window.appState.records.length;
+                updateDashboardKPIs();
+                renderRecentOperations();
+                renderHistoryTable();
+            }
+        };
+
+        // Inizializzazione Firebase Cloud (con fallback automatico su memoria locale se __firebase_config non è configurato su GitHub Pages)
+        async function initCloud() {
+            try {
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (!firebaseConfig) {
+                    window.appState.isOfflineLocalMode = true;
+                    updateCloudBadge(true, "Modalità Locale / Dispositivo Attiva");
+                    window.localStore.load();
+                    return;
+                }
+
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                window.appState.auth = auth;
+                window.appState.db = db;
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        window.appState.firebaseUser = user;
+                        updateCloudBadge(true, "Cloud Attivo e Sincronizzato");
+                        await seedInitialDataIfEmpty();
+                        setupRealtimeListeners();
+                    }
+                });
+
+            } catch (err) {
+                console.warn("Passaggio a modalità locale:", err);
+                window.appState.isOfflineLocalMode = true;
+                updateCloudBadge(true, "Modalità Locale Attiva");
+                window.localStore.load();
+            }
+        }
+
+        function updateCloudBadge(online, text) {
+            const dotLogin = document.getElementById('cloud-dot-login');
+            const textLogin = document.getElementById('cloud-text-login');
+            const dotMain = document.getElementById('cloud-indicator-dot');
+            const textMain = document.getElementById('cloud-indicator-text');
+
+            if (dotLogin) dotLogin.className = `w-2 h-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-rose-500'}`;
+            if (textLogin) textLogin.textContent = text;
+            if (dotMain) dotMain.className = `w-2 h-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-rose-500'}`;
+            if (textMain) textMain.textContent = text;
+        }
+
+        // Popola dati iniziali SOLO la primissima volta assoluta (flag cloud persistente)
+        async function seedInitialDataIfEmpty() {
+            const { db, appId, firebaseUser } = window.appState;
+            if (!firebaseUser) return;
+
+            const usersRef = collection(db, 'artifacts', appId, 'public', 'data', 'officina_users');
+            const usersSnap = await getDocs(usersRef);
+            if (usersSnap.empty) {
+                for (const u of DEFAULT_USERS) {
+                    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_users', u.id), u);
+                }
+            }
+
+            const metaDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'officina_settings', 'catalog_meta');
+            const metaSnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'officina_settings'));
+            const alreadySeeded = metaSnap.docs.some(d => d.id === 'catalog_meta' && d.data()?.seeded === true);
+
+            const chunksRef = collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks');
+            const chunksSnap = await getDocs(chunksRef);
+            const legacyPartsRef = collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts');
+            const legacySnap = await getDocs(legacyPartsRef);
+
+            if (!alreadySeeded && chunksSnap.empty && legacySnap.empty) {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks', 'chunk_0'), {
+                    index: 0,
+                    items: DEFAULT_PARTS,
+                    updatedAt: Date.now()
+                });
+                await setDoc(metaDocRef, { seeded: true, updatedAt: Date.now() });
+            }
+        }
+
+        // Listener in tempo reale su Utenti, Pezzi e Registrazioni
+        function setupRealtimeListeners() {
+            const { db, appId, firebaseUser } = window.appState;
+            if (!firebaseUser) return;
+
+            const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'officina_users');
+            onSnapshot(usersCol, (snapshot) => {
+                const list = [];
+                snapshot.forEach(d => list.push({ docId: d.id, ...d.data() }));
+                list.sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === 'admin' ? -1 : 1));
+                window.appState.users = list;
+                renderLoginUsers();
+                renderUsersManagement();
+            });
+
+            let chunkPartsMap = new Map();
+            let legacyPartsMap = new Map();
+
+            const syncMergedParts = () => {
+                const merged = new Map();
+                legacyPartsMap.forEach((val, key) => merged.set(key, val));
+                chunkPartsMap.forEach((val, key) => merged.set(key, val));
+
+                const list = Array.from(merged.values());
+                list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+                window.appState.parts = list;
+
+                const countFormatted = list.length.toLocaleString('it-IT');
+                document.getElementById('badge-totale-pezzi').textContent = countFormatted;
+                document.getElementById('kpi-codici-catalogo').textContent = countFormatted;
+                renderCatalogTable();
+            };
+
+            const chunksCol = collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks');
+            onSnapshot(chunksCol, (snapshot) => {
+                chunkPartsMap.clear();
+                snapshot.forEach(d => {
+                    const data = d.data();
+                    if (Array.isArray(data.items)) {
+                        data.items.forEach(item => {
+                            if (item && item.code) {
+                                chunkPartsMap.set(item.code, {
+                                    docId: item.code.replace(/[^a-zA-Z0-9_-]/g, '_'),
+                                    code: item.code,
+                                    description: item.description || ''
+                                });
+                            }
+                        });
+                    }
+                });
+                syncMergedParts();
+            });
+
+            const legacyPartsCol = collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts');
+            onSnapshot(legacyPartsCol, (snapshot) => {
+                legacyPartsMap.clear();
+                snapshot.forEach(d => {
+                    const data = d.data();
+                    if (data && data.code) {
+                        legacyPartsMap.set(data.code, { docId: d.id, ...data });
+                    }
+                });
+                syncMergedParts();
+            });
+
+            const recordsCol = collection(db, 'artifacts', appId, 'public', 'data', 'officina_records');
+            onSnapshot(recordsCol, (snapshot) => {
+                const list = [];
+                snapshot.forEach(d => list.push({ docId: d.id, ...d.data() }));
+                list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                window.appState.records = list;
+                document.getElementById('badge-totale-reg').textContent = list.length;
+                updateDashboardKPIs();
+                renderRecentOperations();
+                renderHistoryTable();
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initCloud();
+        });
+
+        window.firestoreOps = {
+            addDoc, setDoc, updateDoc, deleteDoc, doc, collection, getDocs, writeBatch
+        };
+    </script>
+
+    <!-- ==================== LOGICA INTERFACCIA E FUNZIONALITÀ ==================== -->
+    <script>
+        function renderLoginUsers() {
+            const container = document.getElementById('login-users-list');
+            const users = window.appState.users;
+
+            if (!users.length) {
+                container.innerHTML = `<div class="text-center py-4 text-slate-400 text-sm">Nessun profilo trovato.</div>`;
+                return;
+            }
+
+            container.innerHTML = users.map(u => {
+                const isSelected = window.appState.selectedLoginUser?.docId === u.docId;
+                const isAdmin = u.role === 'admin';
+                return `
+                    <button type="button" onclick="selectLoginProfile('${u.docId}')"
+                        class="w-full p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition ${
+                            isSelected
+                                ? 'border-blue-600 bg-blue-50/70 shadow-sm'
+                                : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-sm ${
+                                isAdmin ? 'bg-orange-500 text-white' : 'bg-slate-800 text-white'
+                            }">
+                                ${u.name.substring(0, 2).toUpperCase()}
+                            </div>
+                            <div>
+                                <p class="font-bold text-slate-900 text-sm">${escapeHtml(u.name)}</p>
+                                <span class="text-[11px] font-bold uppercase tracking-wider ${
+                                    isAdmin ? 'text-orange-600' : 'text-slate-500'
+                                }">
+                                    ${isAdmin ? 'Amministratore (PIN)' : 'Operatore'}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                            isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'
+                        }">
+                            ${isSelected ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function selectLoginProfile(docId) {
+            const user = window.appState.users.find(u => u.docId === docId);
+            if (!user) return;
+            window.appState.selectedLoginUser = user;
+
+            const pinContainer = document.getElementById('pin-container');
+            const pinInput = document.getElementById('login-pin');
+            const enterBtn = document.getElementById('btn-enter-app');
+
+            if (user.role === 'admin') {
+                pinContainer.classList.remove('hidden');
+                pinInput.value = '';
+                setTimeout(() => pinInput.focus(), 100);
+            } else {
+                pinContainer.classList.add('hidden');
+            }
+
+            enterBtn.disabled = false;
+            renderLoginUsers();
+        }
+
+        function handleLogin() {
+            const user = window.appState.selectedLoginUser;
+            if (!user) return;
+
+            if (user.role === 'admin') {
+                const enteredPin = document.getElementById('login-pin').value.trim();
+                const expectedPin = user.pin || '1234';
+                if (enteredPin !== expectedPin) {
+                    showToast("PIN Amministratore non corretto!", "error");
+                    return;
+                }
+            }
+
+            window.appState.currentUser = user;
+            applyRolePermissions();
+
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('app-shell').classList.remove('hidden');
+            switchTab('operazioni');
+            showToast(`Benvenuto, ${user.name}!`, "success");
+        }
+
+        function logout() {
+            window.appState.currentUser = null;
+            window.appState.selectedLoginUser = null;
+            document.getElementById('login-pin').value = '';
+            document.getElementById('pin-container').classList.add('hidden');
+            document.getElementById('btn-enter-app').disabled = true;
+            document.getElementById('app-shell').classList.add('hidden');
+            document.getElementById('login-screen').classList.remove('hidden');
+            renderLoginUsers();
+        }
+
+        function applyRolePermissions() {
+            const user = window.appState.currentUser;
+            if (!user) return;
+            const isAdmin = user.role === 'admin';
+
+            document.getElementById('sidebar-avatar').textContent = user.name.substring(0, 2).toUpperCase();
+            document.getElementById('sidebar-user-name').textContent = user.name;
+            document.getElementById('header-user-name').textContent = user.name;
+            document.getElementById('form-operator-tag').textContent = user.name;
+
+            const sideRole = document.getElementById('sidebar-user-role');
+            const headRole = document.getElementById('header-role-badge');
+            if (isAdmin) {
+                sideRole.textContent = "Amministratore";
+                sideRole.className = "inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-300 mt-0.5";
+                headRole.textContent = "ADMIN";
+                headRole.className = "hidden sm:inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-100 text-orange-700";
+            } else {
+                sideRole.textContent = "Operatore";
+                sideRole.className = "inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 mt-0.5";
+                headRole.textContent = "OPERATORE";
+                headRole.className = "hidden sm:inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-700";
+            }
+
+            document.getElementById('admin-nav-section').classList.toggle('hidden', !isAdmin);
+            document.getElementById('mob-nav-utenti').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-excel-panel').classList.toggle('hidden', !isAdmin);
+            document.getElementById('operator-catalog-notice').classList.toggle('hidden', isAdmin);
+
+            document.querySelectorAll('.admin-only-col').forEach(el => {
+                el.classList.toggle('hidden', !isAdmin);
+            });
+
+            renderCatalogTable();
+            renderHistoryTable();
+        }
+
+        function switchTab(tabName) {
+            const tabs = ['operazioni', 'storico', 'catalogo', 'utenti'];
+            const titles = {
+                operazioni: 'Registra Produzione & Montaggio',
+                storico: 'Storico Operazioni & Etichette',
+                catalogo: 'Anagrafica Codici Pezzi',
+                utenti: 'Gestione Admin & Operatori'
+            };
+
+            tabs.forEach(t => {
+                const sec = document.getElementById(`tab-${t}`);
+                if (sec) sec.classList.toggle('hidden', t !== tabName);
+
+                const deskBtn = document.getElementById(`desk-nav-${t}`);
+                if (deskBtn) {
+                    deskBtn.className = t === tabName
+                        ? 'nav-item w-full flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-bold bg-blue-600 text-white shadow-md shadow-blue-600/20 transition'
+                        : 'nav-item w-full flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition';
+                }
+
+                const mobBtn = document.getElementById(`mob-nav-${t}`);
+                if (mobBtn) {
+                    mobBtn.classList.toggle('text-blue-400', t === tabName);
+                    mobBtn.classList.toggle('text-slate-400', t !== tabName);
+                }
+            });
+
+            document.getElementById('header-page-title').textContent = titles[tabName] || 'MechFlow';
+            lucide.createIcons();
+        }
+
+        function setOperationMode(mode) {
+            window.appState.operationMode = mode;
+            const isProd = mode === 'produzione';
+
+            const btnProd = document.getElementById('mode-btn-produzione');
+            const btnMont = document.getElementById('mode-btn-montaggio');
+            const banner = document.getElementById('form-banner-header');
+            const title = document.getElementById('form-banner-title');
+            const sub = document.getElementById('form-banner-sub');
+            const qtyLabel = document.getElementById('qty-label');
+            const submitBtn = document.getElementById('submit-op-btn');
+            const submitText = document.getElementById('submit-op-text');
+
+            if (isProd) {
+                btnProd.className = "py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 bg-blue-600 text-white shadow-md transition-all";
+                btnMont.className = "py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 text-slate-700 hover:bg-white/60 transition-all";
+                banner.className = "bg-blue-600 px-6 py-4 text-white flex items-center justify-between";
+                title.textContent = "Nuova Registrazione di Produzione";
+                sub.textContent = "Registra i pezzi prodotti e stampa l'etichetta mezzo A4";
+                qtyLabel.textContent = "2. Quantità Pezzi Prodotti (Buoni) *";
+                submitBtn.className = "flex-1 py-4 px-6 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-2xl shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2.5 text-base transition active:scale-[0.99]";
+                submitText.textContent = "Registra Produzione & Apri Etichetta";
+            } else {
+                btnMont.className = "py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 bg-orange-600 text-white shadow-md transition-all";
+                btnProd.className = "py-3.5 px-4 rounded-xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 text-slate-700 hover:bg-white/60 transition-all";
+                banner.className = "bg-orange-600 px-6 py-4 text-white flex items-center justify-between";
+                title.textContent = "Nuova Registrazione di Montaggio";
+                sub.textContent = "Registra i gruppi assemblati e stampa l'etichetta mezzo A4";
+                qtyLabel.textContent = "2. Quantità Pezzi / Gruppi Montati *";
+                submitBtn.className = "flex-1 py-4 px-6 bg-orange-600 hover:bg-orange-700 text-white font-extrabold rounded-2xl shadow-lg shadow-orange-600/25 flex items-center justify-center gap-2.5 text-base transition active:scale-[0.99]";
+                submitText.textContent = "Registra Montaggio & Apri Etichetta";
+            }
+        }
+
+        function filterPartDropdown() {
+            const query = document.getElementById('part-search-input').value.trim().toLowerCase();
+            const dropdown = document.getElementById('part-dropdown');
+            const parts = window.appState.parts;
+
+            const filtered = query === ''
+                ? parts.slice(0, 30)
+                : parts.filter(p => p.code.toLowerCase().includes(query) || p.description.toLowerCase().includes(query)).slice(0, 30);
+
+            if (filtered.length === 0) {
+                dropdown.innerHTML = `<div class="p-4 text-sm text-slate-500 text-center">Nessun codice trovato per "<strong>${escapeHtml(query)}</strong>"</div>`;
+            } else {
+                dropdown.innerHTML = filtered.map(p => `
+                    <button type="button" onclick="selectPartForOperation('${escapeAttr(p.code)}', '${escapeAttr(p.description)}')"
+                        class="w-full px-4 py-3 text-left hover:bg-blue-50 flex items-center justify-between gap-3 transition">
+                        <div>
+                            <span class="font-mono font-extrabold text-blue-700 text-sm">${escapeHtml(p.code)}</span>
+                            <p class="text-xs sm:text-sm text-slate-700 font-medium">${escapeHtml(p.description)}</p>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    </button>
+                `).join('');
+            }
+
+            dropdown.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function selectPartForOperation(code, desc) {
+            document.getElementById('selected-part-code').value = code;
+            document.getElementById('selected-part-desc').value = desc;
+            document.getElementById('part-search-input').value = `${code} - ${desc}`;
+            document.getElementById('part-dropdown').classList.add('hidden');
+            document.getElementById('clear-part-btn').classList.remove('hidden');
+
+            document.getElementById('preview-code').textContent = code;
+            document.getElementById('preview-desc').textContent = desc;
+            document.getElementById('selected-part-preview').classList.remove('hidden');
+        }
+
+        function clearSelectedPart() {
+            document.getElementById('selected-part-code').value = '';
+            document.getElementById('selected-part-desc').value = '';
+            document.getElementById('part-search-input').value = '';
+            document.getElementById('clear-part-btn').classList.add('hidden');
+            document.getElementById('selected-part-preview').classList.add('hidden');
+            document.getElementById('part-search-input').focus();
+        }
+
+        document.addEventListener('click', (e) => {
+            const dropdown = document.getElementById('part-dropdown');
+            const input = document.getElementById('part-search-input');
+            if (dropdown && input && !dropdown.contains(e.target) && e.target !== input) {
+                dropdown.classList.add('hidden');
+            }
+        });
+
+        async function submitOperation(e) {
+            e.preventDefault();
+            const { db, appId, isOfflineLocalMode, currentUser, operationMode, parts } = window.appState;
+            if (!currentUser) return;
+
+            let code = document.getElementById('selected-part-code').value.trim();
+            let desc = document.getElementById('selected-part-desc').value.trim();
+
+            if (!code) {
+                const rawInput = document.getElementById('part-search-input').value.trim().toLowerCase();
+                const exactMatch = parts.find(p => p.code.toLowerCase() === rawInput || `${p.code} - ${p.description}`.toLowerCase() === rawInput);
+                if (exactMatch) {
+                    code = exactMatch.code;
+                    desc = exactMatch.description;
+                } else {
+                    showToast("Seleziona un pezzo valido dall'elenco!", "error");
+                    return;
+                }
+            }
+
+            const qty = parseInt(document.getElementById('op-qty').value, 10);
+            const scrap = parseInt(document.getElementById('op-scrap').value || '0', 10);
+            const notes = document.getElementById('op-notes').value.trim();
+            const qcRadio = document.querySelector('input[name="qc_freq"]:checked');
+            const qcFreq = qcRadio ? qcRadio.value : '1/10';
+
+            if (!qty || qty <= 0) {
+                showToast("Inserisci una quantità valida maggiore di zero.", "error");
+                return;
+            }
+
+            const now = new Date();
+            const dateIso = now.toISOString().split('T')[0];
+            const dateFormatted = now.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            const timeFormatted = now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+
+            const newRecord = {
+                type: operationMode,
+                partCode: code,
+                partDescription: desc,
+                quantity: qty,
+                scrap: scrap,
+                qcFrequency: qcFreq,
+                notes: notes,
+                operatorName: currentUser.name,
+                operatorId: currentUser.id || currentUser.docId,
+                dateIso: dateIso,
+                dateFormatted: dateFormatted,
+                timeFormatted: timeFormatted,
+                timestamp: now.getTime(),
+                shortCode: Math.random().toString(36).substring(2, 8).toUpperCase()
+            };
+
+            try {
+                if (isOfflineLocalMode) {
+                    newRecord.docId = 'rec_' + Date.now();
+                    window.appState.records.unshift(newRecord);
+                    window.localStore.saveRecords();
+                } else {
+                    const { addDoc, collection } = window.firestoreOps;
+                    const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'officina_records');
+                    const docRef = await addDoc(colRef, newRecord);
+                    newRecord.docId = docRef.id;
+                }
+
+                clearSelectedPart();
+                document.getElementById('op-qty').value = '';
+                document.getElementById('op-scrap').value = '0';
+                document.getElementById('op-notes').value = '';
+
+                showToast(`${operationMode === 'produzione' ? 'Produzione' : 'Montaggio'} registrato! Etichetta pronta.`, "success");
+                openPrintLabelModal(newRecord);
+            } catch (err) {
+                console.error("Errore salvataggio operazione:", err);
+                showToast("Errore durante il salvataggio.", "error");
+            }
+        }
+
+        function openPrintLabelModal(record) {
+            if (!record) return;
+
+            const isMontaggio = record.type === 'montaggio';
+            document.getElementById('lbl-main-title').textContent = isMontaggio
+                ? 'CARTELLINO DI MONTAGGIO & ASSEMBLAGGIO'
+                : 'CARTELLINO DI PRODUZIONE & CONTROLLO QUALITÀ';
+            document.getElementById('lbl-sub-title').textContent = isMontaggio
+                ? 'OFFICINA MECCANICA • IDENTIFICAZIONE GRUPPO MONTATO'
+                : 'OFFICINA MECCANICA • IDENTIFICAZIONE LOTTO PRODOTTO';
+            document.getElementById('lbl-datetime-label').textContent = isMontaggio
+                ? 'Data e Ora Montaggio'
+                : 'Data e Ora Produzione';
+            document.getElementById('lbl-qty-header').textContent = isMontaggio ? 'Q.TÀ MONTATI' : 'Q.TÀ BUONI';
+            document.getElementById('lbl-qty-sub').textContent = isMontaggio ? 'PZ ASSEMBLATI' : 'PZ CONFORMI';
+
+            document.getElementById('lbl-datetime').textContent = `${record.dateFormatted} - ${record.timeFormatted}`;
+            document.getElementById('lbl-code').textContent = record.partCode;
+            document.getElementById('lbl-id').textContent = `#${record.shortCode || record.docId?.substring(0,6).toUpperCase()}`;
+            document.getElementById('lbl-desc').textContent = record.partDescription;
+            document.getElementById('lbl-operator').textContent = record.operatorName;
+            document.getElementById('lbl-notes').textContent = record.notes ? `Note: ${record.notes}` : 'Note: Nessuna';
+            document.getElementById('lbl-qty').textContent = record.quantity;
+            document.getElementById('lbl-scrap').textContent = record.scrap || 0;
+
+            const freq = record.qcFrequency || '1/10';
+            document.getElementById('lbl-freq-badge').textContent = freq;
+
+            const mapCells = {
+                '1/1': 'qc-cell-1-1',
+                '1/5': 'qc-cell-1-5',
+                '1/10': 'qc-cell-1-10',
+                '1/100': 'qc-cell-1-100'
+            };
+
+            Object.entries(mapCells).forEach(([key, cellId]) => {
+                const cell = document.getElementById(cellId);
+                if (key === freq) {
+                    cell.innerHTML = `<span class="inline-block px-2 py-0.5 bg-black text-white font-black">✔ ${key}</span>`;
+                    cell.classList.add('bg-slate-200');
+                } else {
+                    cell.innerHTML = `<span class="text-slate-300">—</span>`;
+                    cell.classList.remove('bg-slate-200');
+                }
+            });
+
+            document.getElementById('label-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function triggerPrintLabel() {
+            window.print();
+        }
+
+        function updateDashboardKPIs() {
+            const todayIso = new Date().toISOString().split('T')[0];
+            const todayRecords = window.appState.records.filter(r => r.dateIso === todayIso);
+
+            let prodQty = 0;
+            let montQty = 0;
+            let scrapQty = 0;
+
+            todayRecords.forEach(r => {
+                if (r.type === 'produzione') {
+                    prodQty += Number(r.quantity) || 0;
+                    scrapQty += Number(r.scrap) || 0;
+                } else if (r.type === 'montaggio') {
+                    montQty += Number(r.quantity) || 0;
+                    scrapQty += Number(r.scrap) || 0;
+                }
+            });
+
+            document.getElementById('kpi-prodotti-oggi').textContent = prodQty.toLocaleString('it-IT');
+            document.getElementById('kpi-montati-oggi').textContent = montQty.toLocaleString('it-IT');
+            document.getElementById('kpi-scarti-oggi').textContent = scrapQty.toLocaleString('it-IT');
+        }
+
+        function renderRecentOperations() {
+            const container = document.getElementById('recent-operations-list');
+            if (!container) return;
+
+            const recent = window.appState.records.slice(0, 5);
+            if (recent.length === 0) {
+                container.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">Nessuna registrazione effettuata finora.</div>`;
+                return;
+            }
+
+            container.innerHTML = recent.map(r => {
+                const isProd = r.type === 'produzione';
+                return `
+                    <div class="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition">
+                        <div class="flex items-start gap-3">
+                            <span class="mt-0.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
+                                isProd ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'
+                            }">
+                                ${isProd ? 'Produzione' : 'Montaggio'}
+                            </span>
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-mono font-extrabold text-slate-900 text-sm">${escapeHtml(r.partCode)}</span>
+                                    <span class="text-xs text-slate-400">• ${escapeHtml(r.dateFormatted)} ${escapeHtml(r.timeFormatted)}</span>
+                                </div>
+                                <p class="text-xs sm:text-sm text-slate-600 line-clamp-1">${escapeHtml(r.partDescription)}</p>
+                                <p class="text-[11px] font-bold text-slate-500 mt-1 flex items-center gap-1">
+                                    <i data-lucide="user-check" class="w-3.5 h-3.5 text-blue-600"></i>
+                                    <span>Registrato da: <strong class="text-slate-800">${escapeHtml(r.operatorName)}</strong></span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                            <div class="text-right">
+                                <span class="font-mono font-black text-base text-slate-900">${r.quantity} pz</span>
+                                ${r.scrap > 0 ? `<span class="block text-[11px] font-bold text-rose-600">Scarti: ${r.scrap}</span>` : ''}
+                            </div>
+                            <button type="button" onclick="openLabelByDocId('${r.docId}')"
+                                class="px-3 py-2 bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition">
+                                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                                <span>Etichetta</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function renderHistoryTable() {
+            const tbody = document.getElementById('history-table-body');
+            if (!tbody) return;
+
+            const search = (document.getElementById('filter-history-search')?.value || '').trim().toLowerCase();
+            const typeFilter = document.getElementById('filter-history-type')?.value || 'all';
+            const dateFilter = document.getElementById('filter-history-date')?.value || '';
+            const isAdmin = window.appState.currentUser?.role === 'admin';
+
+            const filtered = window.appState.records.filter(r => {
+                if (typeFilter !== 'all' && r.type !== typeFilter) return false;
+                if (dateFilter && r.dateIso !== dateFilter) return false;
+                if (search) {
+                    const hay = `${r.partCode} ${r.partDescription} ${r.operatorName} ${r.notes || ''}`.toLowerCase();
+                    if (!hay.includes(search)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Nessuna registrazione corrisponde ai filtri selezionati.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(r => {
+                const isProd = r.type === 'produzione';
+                return `
+                    <tr class="hover:bg-slate-50 transition">
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider ${
+                                isProd ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'
+                            }">
+                                ${isProd ? 'Produzione' : 'Montaggio'}
+                            </span>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap font-mono text-xs text-slate-600">
+                            <div class="font-bold text-slate-800">${escapeHtml(r.dateFormatted)}</div>
+                            <div>${escapeHtml(r.timeFormatted)}</div>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <div class="font-mono font-extrabold text-blue-700 text-xs sm:text-sm">${escapeHtml(r.partCode)}</div>
+                            <div class="text-xs sm:text-sm text-slate-800 font-medium">${escapeHtml(r.partDescription)}</div>
+                            ${r.notes ? `<div class="text-[11px] text-slate-500 mt-0.5">Note: ${escapeHtml(r.notes)}</div>` : ''}
+                        </td>
+                        <td class="py-3.5 px-4 text-right whitespace-nowrap font-mono font-black text-base text-slate-900">
+                            ${r.quantity}
+                        </td>
+                        <td class="py-3.5 px-4 text-center whitespace-nowrap text-xs">
+                            <span class="font-bold ${r.scrap > 0 ? 'text-rose-600' : 'text-slate-400'}">Scarti: ${r.scrap || 0}</span>
+                            <span class="block font-mono text-[11px] text-slate-500">Ctrl: ${escapeHtml(r.qcFrequency || '1/10')}</span>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap bg-orange-50/40">
+                            <div class="inline-flex items-center gap-1.5 font-bold text-slate-900 text-xs sm:text-sm">
+                                <i data-lucide="user-check" class="w-4 h-4 text-orange-600 shrink-0"></i>
+                                <span>${escapeHtml(r.operatorName)}</span>
+                            </div>
+                        </td>
+                        <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button type="button" onclick="openLabelByDocId('${r.docId}')" title="Stampa Etichetta Mezzo A4"
+                                    class="px-2.5 py-1.5 bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 transition">
+                                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                                    <span>Etichetta</span>
+                                </button>
+                                ${isAdmin ? `
+                                    <button type="button" onclick="confirmDeleteRecord('${r.docId}', '${escapeAttr(r.partCode)}')" title="Elimina registrazione"
+                                        class="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg transition">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function openLabelByDocId(docId) {
+            const record = window.appState.records.find(r => r.docId === docId);
+            if (record) openPrintLabelModal(record);
+        }
+
+        function confirmDeleteRecord(docId, partCode) {
+            document.getElementById('confirm-modal-title').textContent = `Elimina Registrazione (${partCode})`;
+            document.getElementById('confirm-modal-text').textContent = "Vuoi eliminare definitivamente questa registrazione dallo storico?";
+            const btn = document.getElementById('confirm-modal-btn');
+            btn.onclick = async () => {
+                try {
+                    if (window.appState.isOfflineLocalMode) {
+                        window.appState.records = window.appState.records.filter(r => r.docId !== docId);
+                        window.localStore.saveRecords();
+                    } else {
+                        const { db, appId } = window.appState;
+                        const { deleteDoc, doc } = window.firestoreOps;
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_records', docId));
+                    }
+                    closeModal('confirm-modal');
+                    showToast("Registrazione eliminata.", "success");
+                } catch (err) {
+                    showToast("Errore durante l'eliminazione.", "error");
+                }
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        // --- GESTIONE CATALOGO ARTICOLI (5.000+ CODICI) & IMPORT/EXPORT EXCEL ---
+        function resetCatalogPaginationAndRender() {
+            window.appState.catalogPage = 1;
+            renderCatalogTable();
+        }
+
+        function changeCatalogPage(delta) {
+            window.appState.catalogPage += delta;
+            if (window.appState.catalogPage < 1) window.appState.catalogPage = 1;
+            renderCatalogTable();
+        }
+
+        function renderCatalogTable() {
+            const tbody = document.getElementById('catalog-table-body');
+            const query = (document.getElementById('catalog-search-input')?.value || '').trim().toLowerCase();
+            const isAdmin = window.appState.currentUser?.role === 'admin';
+            const pageSize = window.appState.catalogPageSize || 100;
+
+            const filtered = query === ''
+                ? window.appState.parts
+                : window.appState.parts.filter(p =>
+                    p.code.toLowerCase().includes(query) || p.description.toLowerCase().includes(query)
+                );
+
+            const totalItems = filtered.length;
+            const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+            if (window.appState.catalogPage > totalPages) window.appState.catalogPage = totalPages;
+
+            const currentPage = window.appState.catalogPage;
+            const startIdx = (currentPage - 1) * pageSize;
+            const pageSlice = filtered.slice(startIdx, startIdx + pageSize);
+
+            const showingInfo = document.getElementById('catalog-showing-info');
+            if (showingInfo) {
+                showingInfo.textContent = `${totalItems.toLocaleString('it-IT')} articoli trovati`;
+            }
+
+            const pagBar = document.getElementById('catalog-pagination-bar');
+            if (pagBar) {
+                if (totalItems > pageSize) {
+                    pagBar.classList.remove('hidden');
+                    document.getElementById('catalog-page-text').textContent =
+                        `Pagina ${currentPage} di ${totalPages} (righe ${startIdx + 1} - ${Math.min(startIdx + pageSize, totalItems)} di ${totalItems.toLocaleString('it-IT')})`;
+                    document.getElementById('btn-cat-prev').disabled = currentPage <= 1;
+                    document.getElementById('btn-cat-next').disabled = currentPage >= totalPages;
+                } else {
+                    pagBar.classList.add('hidden');
+                }
+            }
+
+            if (pageSlice.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" class="py-10 text-center text-slate-400">Nessun pezzo trovato nel catalogo.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = pageSlice.map(p => `
+                <tr class="hover:bg-slate-50 transition">
+                    <td class="py-3.5 px-5 font-mono font-extrabold text-blue-700 whitespace-nowrap">${escapeHtml(p.code)}</td>
+                    <td class="py-3.5 px-5 font-medium text-slate-800">${escapeHtml(p.description)}</td>
+                    <td class="py-3.5 px-5 text-right whitespace-nowrap ${isAdmin ? '' : 'hidden'}">
+                        <div class="inline-flex items-center gap-1.5">
+                            <button onclick="openEditPartModal('${p.docId}', '${escapeAttr(p.code)}', '${escapeAttr(p.description)}')"
+                                class="p-1.5 bg-slate-100 hover:bg-blue-600 text-slate-600 hover:text-white rounded-lg transition">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="confirmDeletePart('${p.docId}', '${escapeAttr(p.code)}')"
+                                class="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        async function saveAllPartsInChunks(partsArray, onProgress) {
+            if (window.appState.isOfflineLocalMode) {
+                window.appState.parts = partsArray.map(p => ({
+                    docId: p.code.replace(/[^a-zA-Z0-9_-]/g, '_'),
+                    code: p.code,
+                    description: p.description
+                }));
+                window.localStore.saveParts();
+                if (onProgress) onProgress(partsArray.length, partsArray.length);
+                return;
+            }
+
+            const { db, appId } = window.appState;
+            const { setDoc, deleteDoc, doc, collection, getDocs } = window.firestoreOps;
+
+            const CHUNK_SIZE = 800;
+            const totalChunks = Math.ceil(partsArray.length / CHUNK_SIZE);
+
+            for (let i = 0; i < totalChunks; i++) {
+                const slice = partsArray.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE).map(p => ({
+                    code: p.code,
+                    description: p.description
+                }));
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks', `chunk_${i}`), {
+                    index: i,
+                    items: slice,
+                    updatedAt: Date.now()
+                });
+                if (onProgress) {
+                    onProgress(Math.min((i + 1) * CHUNK_SIZE, partsArray.length), partsArray.length);
+                }
+            }
+
+            const existingChunksSnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks'));
+            for (const d of existingChunksSnap.docs) {
+                const match = d.id.match(/^chunk_(\d+)$/);
+                if (match && parseInt(match[1], 10) >= totalChunks) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks', d.id));
+                }
+            }
+        }
+
+        function openAddPartModal() {
+            document.getElementById('part-modal-title').textContent = "Aggiungi Nuovo Codice Pezzo";
+            document.getElementById('edit-part-doc-id').value = '';
+            document.getElementById('modal-part-code').value = '';
+            document.getElementById('modal-part-desc').value = '';
+            document.getElementById('part-modal').classList.remove('hidden');
+        }
+
+        function openEditPartModal(docId, code, desc) {
+            document.getElementById('part-modal-title').textContent = "Modifica Articolo";
+            document.getElementById('edit-part-doc-id').value = code;
+            document.getElementById('modal-part-code').value = code;
+            document.getElementById('modal-part-desc').value = desc;
+            document.getElementById('part-modal').classList.remove('hidden');
+        }
+
+        async function saveSinglePart(e) {
+            e.preventDefault();
+            const oldCode = document.getElementById('edit-part-doc-id').value;
+            const code = document.getElementById('modal-part-code').value.trim().toUpperCase();
+            const description = document.getElementById('modal-part-desc').value.trim();
+
+            if (!code || !description) return;
+
+            try {
+                const mergedMap = new Map();
+                window.appState.parts.forEach(p => mergedMap.set(p.code, { code: p.code, description: p.description }));
+                if (oldCode && oldCode !== code) {
+                    mergedMap.delete(oldCode);
+                }
+                mergedMap.set(code, { code, description });
+
+                const updatedList = Array.from(mergedMap.values()).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+                await saveAllPartsInChunks(updatedList);
+
+                closeModal('part-modal');
+                showToast(`Articolo ${code} salvato!`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Errore salvataggio articolo.", "error");
+            }
+        }
+
+        function confirmDeletePart(docId, code) {
+            document.getElementById('confirm-modal-title').textContent = `Elimina ${code}`;
+            document.getElementById('confirm-modal-text').textContent = "Vuoi rimuovere questo pezzo dall'anagrafica?";
+            const btn = document.getElementById('confirm-modal-btn');
+            btn.onclick = async () => {
+                try {
+                    const updatedList = window.appState.parts
+                        .filter(p => p.code !== code)
+                        .map(p => ({ code: p.code, description: p.description }));
+                    await saveAllPartsInChunks(updatedList);
+                    closeModal('confirm-modal');
+                    showToast("Articolo rimosso.", "success");
+                } catch (err) {
+                    showToast("Errore rimozione articolo.", "error");
+                }
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function confirmClearCatalog() {
+            document.getElementById('confirm-modal-title').textContent = "Svuota Intero Catalogo";
+            document.getElementById('confirm-modal-text').textContent = "Attenzione: verranno eliminati tutti i codici pezzo dal catalogo. Continuare?";
+            const btn = document.getElementById('confirm-modal-btn');
+            btn.onclick = async () => {
+                try {
+                    if (window.appState.isOfflineLocalMode) {
+                        window.appState.parts = [];
+                        window.localStore.saveParts();
+                    } else {
+                        const { db, appId } = window.appState;
+                        const { deleteDoc, doc, collection, getDocs } = window.firestoreOps;
+
+                        const chunksSnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks'));
+                        for (const d of chunksSnap.docs) {
+                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_parts_chunks', d.id));
+                        }
+                        const legacySnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'officina_parts'));
+                        for (const d of legacySnap.docs) {
+                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_parts', d.id));
+                        }
+                    }
+                    closeModal('confirm-modal');
+                    showToast("Catalogo svuotato.", "success");
+                } catch (err) {
+                    showToast("Errore durante lo svuotamento.", "error");
+                }
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        async function handleExcelUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const progContainer = document.getElementById('excel-progress-container');
+            const progLabel = document.getElementById('excel-progress-label');
+            const progCount = document.getElementById('excel-progress-count');
+            const progBar = document.getElementById('excel-progress-bar');
+
+            progContainer.classList.remove('hidden');
+            progLabel.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Lettura di tutti i fogli Excel in corso...</span>`;
+            progBar.style.width = '5%';
+            lucide.createIcons();
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+
+                    const mergedPartsMap = new Map();
+                    window.appState.parts.forEach(p => {
+                        mergedPartsMap.set(p.code, { code: p.code, description: p.description });
+                    });
+
+                    let extractedFromExcel = 0;
+
+                    for (const sheetName of workbook.SheetNames) {
+                        const worksheet = workbook.Sheets[sheetName];
+                        const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+                        if (!matrix || matrix.length === 0) continue;
+
+                        let codeColIdx = 0;
+                        let descColIdx = 1;
+                        let startRow = 0;
+
+                        for (let r = 0; r < Math.min(5, matrix.length); r++) {
+                            const rowCells = matrix[r].map(c => String(c || '').trim());
+                            const foundCode = rowCells.findIndex(c => /^(cod|codice|cod\.|art|articolo|part|id|code)$/i.test(c));
+                            const foundDesc = rowCells.findIndex(c => /^(desc|descrizione|desc\.|nome|name|articolo|dettaglio)$/i.test(c) && rowCells.indexOf(c) !== foundCode);
+
+                            if (foundCode !== -1) {
+                                codeColIdx = foundCode;
+                                descColIdx = foundDesc !== -1 ? foundDesc : (foundCode === 0 ? 1 : 0);
+                                startRow = r + 1;
+                                break;
+                            }
+                        }
+
+                        for (let r = startRow; r < matrix.length; r++) {
+                            const row = matrix[r];
+                            if (!row || row.length === 0) continue;
+
+                            const rawCode = String(row[codeColIdx] ?? '').trim().toUpperCase();
+                            let rawDesc = String(row[descColIdx] ?? '').trim();
+
+                            if (!rawDesc && row.length > 2) {
+                                rawDesc = row.slice(1).map(x => String(x || '').trim()).filter(Boolean).join(' - ');
+                            }
+
+                            if (!rawCode || /^(codice|cod\.?|articolo)$/i.test(rawCode)) continue;
+
+                            mergedPartsMap.set(rawCode, {
+                                code: rawCode,
+                                description: rawDesc || 'Nessuna descrizione'
+                            });
+                            extractedFromExcel++;
+                        }
+                    }
+
+                    if (extractedFromExcel === 0) {
+                        progContainer.classList.add('hidden');
+                        showToast("Nessun codice valido trovato nel file Excel.", "error");
+                        event.target.value = '';
+                        return;
+                    }
+
+                    const finalPartsList = Array.from(mergedPartsMap.values())
+                        .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+
+                    progLabel.innerHTML = `<i data-lucide="cloud-upload" class="w-4 h-4 animate-bounce"></i><span>Salvataggio veloce catalogo...</span>`;
+                    lucide.createIcons();
+
+                    await saveAllPartsInChunks(finalPartsList, (savedCount, totalCount) => {
+                        const pct = Math.round((savedCount / totalCount) * 100);
+                        progBar.style.width = `${pct}%`;
+                        progCount.textContent = `${savedCount.toLocaleString('it-IT')} / ${totalCount.toLocaleString('it-IT')}`;
+                    });
+
+                    setTimeout(() => {
+                        progContainer.classList.add('hidden');
+                        progBar.style.width = '0%';
+                    }, 1200);
+
+                    event.target.value = '';
+                    showToast(`Importazione completata! Letti ${extractedFromExcel.toLocaleString('it-IT')} codici da ${workbook.SheetNames.length} fogli. Totale in catalogo: ${finalPartsList.length.toLocaleString('it-IT')}.`, "success");
+                } catch (err) {
+                    console.error("Errore lettura/salvataggio Excel:", err);
+                    progContainer.classList.add('hidden');
+                    showToast("Errore durante l'importazione del file Excel.", "error");
+                    event.target.value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function downloadSampleExcel() {
+            const sampleData = [
+                { Codice: "FLG-042", Descrizione: "Flangia in acciaio inox AISI 304 tornita Ø120" },
+                { Codice: "ALB-118", Descrizione: "Albero trasmissione rettificato Ø40 L=320mm" },
+                { Codice: "BOC-009", Descrizione: "Boccola in bronzo autolubrificante 25x32x40" }
+            ];
+            const ws = XLSX.utils.json_to_sheet(sampleData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Listino_Pezzi");
+            XLSX.writeFile(wb, "Modello_Importazione_Pezzi_Officina.xlsx");
+        }
+
+        function exportCatalogToExcel() {
+            const parts = window.appState.parts;
+            if (!parts.length) {
+                showToast("Il catalogo è vuoto, nessun codice da esportare.", "error");
+                return;
+            }
+            const rows = parts.map(p => ({
+                Codice: p.code,
+                Descrizione: p.description
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Catalogo_Officina");
+            XLSX.writeFile(wb, `Backup_Catalogo_Officina_${parts.length}_codici.xlsx`);
+            showToast(`Esportati ${parts.length.toLocaleString('it-IT')} codici in Excel!`, "success");
+        }
+
+        function exportHistoryToExcel() {
+            const records = window.appState.records;
+            if (!records.length) {
+                showToast("Nessuna registrazione da esportare.", "error");
+                return;
+            }
+            const exportRows = records.map(r => ({
+                Tipo: r.type === 'produzione' ? 'PRODUZIONE' : 'MONTAGGIO',
+                Data: r.dateFormatted,
+                Ora: r.timeFormatted,
+                Codice_Pezzo: r.partCode,
+                Descrizione: r.partDescription,
+                Quantita_Buoni: r.quantity,
+                Scarti: r.scrap || 0,
+                Frequenza_Controllo: r.qcFrequency || '1/10',
+                Operatore_Registrante: r.operatorName,
+                Note: r.notes || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(exportRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Storico_Officina");
+            XLSX.writeFile(wb, `Storico_Officina_${new Date().toISOString().split('T')[0]}.xlsx`);
+            showToast("File Excel storico scaricato!", "success");
+        }
+
+        // --- GESTIONE UTENTI (ADMIN / OPERATORI) ---
+        function renderUsersManagement() {
+            const container = document.getElementById('users-management-list');
+            const users = window.appState.users;
+            if (!container) return;
+
+            container.innerHTML = users.map(u => {
+                const isAdmin = u.role === 'admin';
+                return `
+                    <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 ${
+                                isAdmin ? 'bg-orange-500 text-white' : 'bg-slate-800 text-white'
+                            }">
+                                ${u.name.substring(0, 2).toUpperCase()}
+                            </div>
+                            <div class="min-w-0">
+                                <p class="font-bold text-slate-900 truncate">${escapeHtml(u.name)}</p>
+                                <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                                    <span class="text-[11px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                                        isAdmin ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'
+                                    }">
+                                        ${isAdmin ? 'Admin' : 'Operatore'}
+                                    </span>
+                                    ${isAdmin ? `<span class="text-xs font-mono text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">PIN: <strong>${escapeHtml(u.pin || '1234')}</strong></span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="openEditUserModal('${u.docId}')" title="Modifica Nome / Password"
+                                class="px-3 py-2 bg-white hover:bg-blue-600 text-slate-700 hover:text-white border border-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                <span>Modifica</span>
+                            </button>
+                            <button onclick="confirmDeleteUser('${u.docId}', '${escapeAttr(u.name)}')" title="Rimuovi utente"
+                                class="p-2 bg-white hover:bg-rose-600 text-slate-500 hover:text-white border border-slate-200 rounded-xl transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function openAddUserModal() {
+            document.getElementById('user-modal-title').textContent = "Aggiungi Utente Officina";
+            document.getElementById('user-modal-submit-btn').textContent = "Crea Profilo";
+            document.getElementById('edit-user-doc-id').value = '';
+            document.getElementById('modal-user-name').value = '';
+            document.getElementById('modal-user-role').value = 'operator';
+            document.getElementById('modal-user-role').disabled = false;
+            document.getElementById('modal-user-pin').value = '';
+            toggleNewUserPin();
+            document.getElementById('user-modal').classList.remove('hidden');
+        }
+
+        function openEditUserModal(docId) {
+            const user = window.appState.users.find(u => u.docId === docId);
+            if (!user) return;
+
+            document.getElementById('user-modal-title').textContent = `Modifica Profilo (${user.role === 'admin' ? 'Admin' : 'Operatore'})`;
+            document.getElementById('user-modal-submit-btn').textContent = "Salva Modifiche";
+            document.getElementById('edit-user-doc-id').value = user.docId;
+            document.getElementById('modal-user-name').value = user.name;
+            document.getElementById('modal-user-role').value = user.role;
+            document.getElementById('modal-user-pin').value = user.pin || '1234';
+            toggleNewUserPin();
+            document.getElementById('user-modal').classList.remove('hidden');
+        }
+
+        function toggleNewUserPin() {
+            const role = document.getElementById('modal-user-role').value;
+            document.getElementById('modal-user-pin-group').classList.toggle('hidden', role !== 'admin');
+        }
+
+        async function saveUserForm(e) {
+            e.preventDefault();
+            const editDocId = document.getElementById('edit-user-doc-id').value.trim();
+            const name = document.getElementById('modal-user-name').value.trim();
+            const role = document.getElementById('modal-user-role').value;
+            const pin = document.getElementById('modal-user-pin').value.trim();
+
+            if (!name) return;
+
+            if (role === 'admin') {
+                const otherAdmins = window.appState.users.filter(u => u.role === 'admin' && u.docId !== editDocId);
+                if (otherAdmins.length >= 2) {
+                    showToast("Limite raggiunto: sono consentiti massimo 2 Amministratori.", "error");
+                    return;
+                }
+                if (!pin || pin.length < 4) {
+                    showToast("Inserisci una password / PIN di almeno 4 caratteri per l'Admin.", "error");
+                    return;
+                }
+            }
+
+            try {
+                if (window.appState.isOfflineLocalMode) {
+                    if (editDocId) {
+                        const target = window.appState.users.find(u => u.docId === editDocId);
+                        if (target) {
+                            target.name = name;
+                            target.role = role;
+                            target.pin = role === 'admin' ? pin : '';
+                        }
+                    } else {
+                        const newId = 'usr_' + Date.now();
+                        window.appState.users.push({ docId: newId, id: newId, name, role, pin: role === 'admin' ? pin : '' });
+                    }
+                    window.localStore.saveUsers();
+                } else {
+                    const { db, appId } = window.appState;
+                    const { addDoc, updateDoc, doc, collection } = window.firestoreOps;
+
+                    if (editDocId) {
+                        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_users', editDocId), {
+                            name,
+                            role,
+                            pin: role === 'admin' ? pin : ''
+                        });
+                    } else {
+                        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'officina_users'), {
+                            name,
+                            role,
+                            pin: role === 'admin' ? pin : ''
+                        });
+                    }
+                }
+
+                if (editDocId && window.appState.currentUser?.docId === editDocId) {
+                    window.appState.currentUser.name = name;
+                    window.appState.currentUser.role = role;
+                    window.appState.currentUser.pin = pin;
+                    applyRolePermissions();
+                }
+
+                closeModal('user-modal');
+                showToast(`Profilo "${name}" salvato!`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Errore nel salvataggio del profilo.", "error");
+            }
+        }
+
+        function confirmDeleteUser(docId, name) {
+            if (window.appState.users.length <= 1) {
+                showToast("Impossibile eliminare l'ultimo utente rimasto.", "error");
+                return;
+            }
+            document.getElementById('confirm-modal-title').textContent = `Rimuovi ${name}`;
+            document.getElementById('confirm-modal-text').textContent = "Confermi la rimozione di questo profilo dall'officina?";
+            const btn = document.getElementById('confirm-modal-btn');
+            btn.onclick = async () => {
+                try {
+                    if (window.appState.isOfflineLocalMode) {
+                        window.appState.users = window.appState.users.filter(u => u.docId !== docId);
+                        window.localStore.saveUsers();
+                    } else {
+                        const { db, appId } = window.appState;
+                        const { deleteDoc, doc } = window.firestoreOps;
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'officina_users', docId));
+                    }
+                    closeModal('confirm-modal');
+                    showToast("Utente rimosso.", "success");
+                } catch (err) {
+                    showToast("Errore rimozione utente.", "error");
+                }
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        // --- UTILITY MODALI & TOAST ---
+        function openInstallModal() {
+            document.getElementById('install-modal').classList.remove('hidden');
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            const title = document.getElementById('install-box-title');
+            const desc = document.getElementById('install-box-desc');
+
+            if (window.deferredInstallPrompt) {
+                title.textContent = "Installazione Diretta Disponibile!";
+                desc.textContent = "Il tuo dispositivo supporta l'installazione immediata come App.";
+            } else if (isIOS) {
+                title.textContent = "Dispositivo iPhone / iPad Rilevato";
+                desc.textContent = "Su iOS usa Condividi → Aggiungi alla schermata Home in Safari.";
+            } else {
+                title.textContent = "Installa come App su PC o Android";
+                desc.textContent = "Clicca INSTALLA ORA per verificare o seguire i 2 passaggi del browser.";
+            }
+            lucide.createIcons();
+        }
+
+        async function triggerNativeInstall() {
+            if (window.deferredInstallPrompt) {
+                window.deferredInstallPrompt.prompt();
+                const { outcome } = await window.deferredInstallPrompt.userChoice;
+                if (outcome === 'accepted') {
+                    window.deferredInstallPrompt = null;
+                    closeModal('install-modal');
+                    showToast("Installazione App avviata!", "success");
+                }
+                return;
+            }
+
+            const guide = document.getElementById('install-manual-guide');
+            if (guide) {
+                guide.classList.remove('bg-amber-50', 'border-amber-200');
+                guide.classList.add('bg-blue-50', 'border-blue-400', 'ring-2', 'ring-blue-400');
+                guide.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            if (isIOS) {
+                showToast("Su iPhone/iPad: tocca Condividi (quadrato con freccia) in Safari → Aggiungi a schermata Home.", "success");
+            } else {
+                showToast("Apri il menu del browser (⋮) in alto a destra e seleziona 'Installa app' o 'Aggiungi a schermata Home'.", "success");
+            }
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bg = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+            const icon = type === 'error' ? 'alert-circle' : 'check-circle-2';
+
+            toast.className = `${bg} text-white px-4 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-sm font-bold pointer-events-auto transition-all duration-300 border border-white/10`;
+            toast.innerHTML = `<i data-lucide="${icon}" class="w-5 h-5 shrink-0 ${type === 'error' ? 'text-white' : 'text-emerald-400'}"></i><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        function escapeAttr(str) {
+            return String(str || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
